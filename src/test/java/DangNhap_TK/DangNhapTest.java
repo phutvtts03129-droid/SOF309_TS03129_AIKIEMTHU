@@ -630,11 +630,11 @@ public class DangNhapTest {
                         || d.getCurrentUrl().contains("dang-ky")
         );
 
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("register")
-                        || d.getCurrentUrl().contains("dang-ky"),
-                "Phai chuyen toi trang dang ky. URL: " + driver.getCurrentUrl()
-        );
+     Assert.assertTrue(
+        driver.getCurrentUrl().contains("register")
+                || driver.getCurrentUrl().contains("dang-ky"),   // d -> driver
+        "Phai chuyen toi trang dang ky. URL: " + driver.getCurrentUrl()
+);
     }
 
     // TC-124 - Thong bao sau khi dang ky thanh cong (chi hien khi co msg=success)
