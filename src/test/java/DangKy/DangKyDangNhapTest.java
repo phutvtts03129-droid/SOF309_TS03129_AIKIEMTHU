@@ -548,12 +548,12 @@ public class DangKyDangNhapTest {
                         || d.getCurrentUrl().contains("dang-nhap")
         );
 
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("login")
-                        || d.getCurrentUrl().contains("dang-nhap"),
-                "Chua dang nhap phai bi day ve trang dang nhap. URL: "
-                        + driver.getCurrentUrl()
-        );
+       Assert.assertTrue(
+        driver.getCurrentUrl().contains("login")
+                || driver.getCurrentUrl().contains("dang-nhap"),   // d -> driver
+        "Chua dang nhap phai bi day ve trang dang nhap. URL: "
+                + driver.getCurrentUrl()
+);
     }
 
     @Test(priority = 48)
@@ -567,12 +567,12 @@ public class DangKyDangNhapTest {
                         || d.getCurrentUrl().contains("dang-nhap")
         );
 
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("login")
-                        || d.getCurrentUrl().contains("dang-nhap"),
-                "Chua dang nhap phai bi day ve trang dang nhap. URL: "
-                        + driver.getCurrentUrl()
-        );
+     Assert.assertTrue(
+        driver.getCurrentUrl().contains("login")
+                || driver.getCurrentUrl().contains("dang-nhap"),   // d -> driver
+        "Chua dang nhap phai bi day ve trang dang nhap. URL: "
+                + driver.getCurrentUrl()
+);
     }
 
     // =====================================================
@@ -615,19 +615,16 @@ public class DangKyDangNhapTest {
 
         PasswordUtil.hashPassword("");
     }
+@Test(priority = 53)
+public void TC53_XacThucDungMatKhau() {
 
-    @Test(priority = 53)
-    public void TC53_XacThucDungMatKhau() {
+    String hash = PasswordUtil.hashPassword(PASSWORD);
 
-        String hash = PasswordUtil.hashPassword(PASSWORD);
-
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("login")
-                        || d.getCurrentUrl().contains("dang-nhap"),
-                "Chua dang nhap phai bi day ve trang dang nhap. URL: "
-                        + driver.getCurrentUrl()
-        );
-    }
+    Assert.assertTrue(
+            PasswordUtil.verifyPassword(PASSWORD, hash),
+            "Dung mat khau phai xac thuc thanh cong"
+    );
+}
 
     @Test(priority = 54)
     public void TC54_XacThucSaiMatKhau() {
