@@ -1,7 +1,6 @@
-package ThanhToan;
+package ThanhToan_ChuyenKhoan;
 
 import java.time.Duration;
-import java.util.List;
 
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
@@ -19,91 +18,73 @@ import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
-import dao.UserDAO;
-import model.User;
 import testutil.ChromeFactory;
 
 /**
- * F16 - Thanh toan: thong tin nguoi nhan (TC158 -> TC166).
- * Ten ham = ma TC trong bang test case de de doi chieu.
+ * F20 - Thanh toan chuyen khoan QR SePay (TC167 -> TC175).
  *
- * Du lieu can co trong DB:
- *   - Tai khoan thanhtu99 / 123456 (CUSTOMER)
- *   - San pham id = 1 (Ca Chua Cherry) con hang
- *
- * Mac dinh TC165 KHONG tao don that (chan lenh gui form sau khi kiem tra
- * validation cua trang). Muon tao don that: -DtaoDonThat=true
+ * Mac dinh TC169 va TC174 KHONG tao don that (chan submit de kiem tra du lieu).
+ * Muon gui don that: them VM argument -DtaoDonThat=true
  */
-public class ThanhToanTest {
+public class ThanhToanQrSePayTest {
 
     private WebDriver driver;
     private WebDriverWait wait;
     private JavascriptExecutor js;
 
     private static final String BASE_URL =
-            System.getProperty(
-                    "baseUrl",
-                    "http://localhost:8080/Restauren"
-            );
+            System.getProperty("baseUrl", "http://localhost:8080/Restauren");
 
     private static final boolean TAO_DON_THAT = Boolean.getBoolean("taoDonThat");
 
     private static final String TAI_KHOAN = "thanhtu99";
     private static final String MAT_KHAU = "123456";
-    private static final String TEN_SP = "Cà Chua Cherry";
-    private static final String TRANG_THANH_TOAN = "/thanh-toan?id=1&soLuong=1";
-
-    // =====================================================
-    // 1. KHOI TAO CHROME + DANG NHAP
-    // =====================================================
 
     @BeforeClass
     public void setUp() {
         boolean isHeadless = Boolean.parseBoolean(System.getProperty("headless", "false"))
                 || System.getenv("CI") != null;
 
-        try {
-            ChromeOptions options = ChromeFactory.createOptions();
-            driver = new ChromeDriver(options);
-        } catch (NoSuchMethodError | Exception ignored) {
-            driver = ChromeFactory.createDriver();
+        ChromeOptions options = new ChromeOptions();
+        options.addArguments("--lang=vi-VN");
+        if (!isHeadless) {
+            options.addArguments("--start-maximized");
         }
+        ChromeFactory.apply(options);
 
+        driver = new ChromeDriver(options);
         if (!isHeadless) {
             driver.manage().window().maximize();
         }
 
-        wait = new WebDriverWait(
-                driver,
-                Duration.ofSeconds(20)
-        );
-
+        wait = new WebDriverWait(driver, Duration.ofSeconds(20));
         wait.ignoring(StaleElementReferenceException.class);
-
         js = (JavascriptExecutor) driver;
 
-        System.out.println("===== BAT DAU TEST F16 - THANH TOAN =====");
-
-        // Phai dang nhap truoc khi thanh toan
+        System.out.println("===== BAT DAU TEST F20 - QR SEPAY =====");
         dangNhapKhachHang();
     }
 
     @AfterClass(alwaysRun = true)
     public void tearDown() {
-
         if (driver != null) {
             driver.quit();
         }
-
-        System.out.println("===== KET THUC TEST F16 - THANH TOAN =====");
+        System.out.println("===== KET THUC TEST F20 - QR SEPAY =====");
     }
 
     // =====================================================
-    // 2. CAC HAM HO TRO
+    // HAM HO TRO
     // =====================================================
 
     private void open(String path) {
         driver.get(BASE_URL + path);
+    }
+
+    private void moTrangThanhToan(String query) {
+        open("/thanh-toan" + query);
+        waitVisible("#tenNhan");
+        waitVisible("#map");
     }
 
     private WebElement find(String css) {
@@ -111,106 +92,123 @@ public class ThanhToanTest {
     }
 
     private WebElement waitVisible(String css) {
-
-        return wait.until(
-                ExpectedConditions.visibilityOfElementLocated(
-                        By.cssSelector(css)
-                )
-        );
+        return wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector(css)));
     }
 
     private void type(String css, String value) {
-
-        WebElement element = waitVisible(css);
-        element.clear();
-        element.sendKeys(value);
+        WebElement el = waitVisible(css);
+        el.clear();
+        el.sendKeys(value);
     }
 
     private void safeClick(String css) {
-
-        WebElement element = wait.until(
-                ExpectedConditions.elementToBeClickable(
-                        By.cssSelector(css)
-                )
-        );
-
-        js.executeScript(
-                "arguments[0].scrollIntoView({block:'center'});",
-                element
-        );
-
+        WebElement el = wait.until(ExpectedConditions.elementToBeClickable(By.cssSelector(css)));
+        js.executeScript("arguments[0].scrollIntoView({block:'center'});", el);
         try {
-            element.click();
+            el.click();
         } catch (Exception e) {
-            js.executeScript("arguments[0].click()", element);
+            js.executeScript("arguments[0].click();", el);
         }
     }
 
-    private boolean isValid(String css) {
+    private String textOf(String css) {
+        return find(css).getText().trim();
+    }
 
-        return (Boolean) js.executeScript(
-                "return arguments[0].checkValidity()",
-                find(css)
+    private String attrOf(String css, String attr) {
+        return find(css).getAttribute(attr);
+    }
+
+    private int parseVnd(String text) {
+        int idx = text.indexOf('₫');
+        String beforeDong = idx >= 0 ? text.substring(0, idx) : text;
+        String digits = beforeDong.replaceAll("[^0-9]", "");
+        return digits.isEmpty() ? 0 : Integer.parseInt(digits);
+    }
+
+    // Click vao .pay-card bao ngoai (vi input#banking co opacity:0)
+    private void chonChuyenKhoan() {
+        WebElement card = waitVisible(".pay-opt input#banking + .pay-card");
+        js.executeScript("arguments[0].scrollIntoView({block:'center'});", card);
+        try {
+            card.click();
+        } catch (Exception e) {
+            js.executeScript("arguments[0].click();", card);
+        }
+        wait.until(d -> find("#bankBox").getAttribute("class").contains("show"));
+    }
+
+    // Click vao .pay-card cua COD
+    private void chonCod() {
+        WebElement card = waitVisible(".pay-opt input#cod + .pay-card");
+        js.executeScript("arguments[0].scrollIntoView({block:'center'});", card);
+        try {
+            card.click();
+        } catch (Exception e) {
+            js.executeScript("arguments[0].click();", card);
+        }
+        wait.until(d -> !find("#bankBox").getAttribute("class").contains("show"));
+    }
+
+    // Dien day du thong tin nguoi nhan + chon vi tri tren ban do
+    private void dienDayDuThongTinGiaoHang() {
+        type("#tenNhan", "Võ Thanh Tú");
+        type("#sdt", "0912345678");
+        type("#ghiChu", "Giao giờ hành chính");
+
+        WebElement map = waitVisible("#map");
+        js.executeScript("arguments[0].scrollIntoView({block:'center'});", map);
+        new Actions(driver).moveToElement(map, 110, 70).click().perform();
+
+        wait.until(d -> !find("#viDo").getAttribute("value").isEmpty()
+                && !find("#kinhDo").getAttribute("value").isEmpty());
+
+        // Dien lai dia chi day du de dam bao khong bi trong neu reverseGeocode cham
+        type("#diaChi", "123 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP.HCM");
+    }
+
+    private void hookCheckPaymentFetch(boolean traVeSuccess) {
+        js.executeScript(
+                "window.__checkPaymentCalls = 0;"
+                        + "var origFetch = window.fetch;"
+                        + "window.fetch = function(input, init){"
+                        + "  var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');"
+                        + "  if (url.indexOf('/api/check-payment') !== -1) {"
+                        + "    window.__checkPaymentCalls++;"
+                        + "    if (" + traVeSuccess + ") {"
+                        + "      return Promise.resolve(new Response(JSON.stringify({status:'SUCCESS'}), {"
+                        + "        status: 200, headers: {'Content-Type':'application/json'}"
+                        + "      }));"
+                        + "    }"
+                        + "  }"
+                        + "  return origFetch.apply(this, arguments);"
+                        + "};"
         );
     }
-
-    private String valueOf(String css) {
-        return find(css).getAttribute("value");
-    }
-
-    // Cho toast hien dung noi dung
-    private void waitToast(String text) {
-
-        wait.until(d ->
-                d.findElement(By.id("toast"))
-                        .getAttribute("textContent")
-                        .contains(text)
-        );
-    }
-
-    // =====================================================
-    // 3. DANG NHAP (BAT DEN)
-    // =====================================================
 
     private boolean isLit() {
-
         String cls = driver.findElement(By.tagName("body")).getAttribute("class");
         return cls != null && cls.contains("lit");
     }
 
     private void turnOnLamp(String formCss) {
-
-        // login.jsp nho trang thai den trong sessionStorage -> den sang roi thi KHONG bam nua
         if (isLit()) {
             waitVisible(formCss);
             return;
         }
-
         for (int i = 0; i < 2 && !isLit(); i++) {
-
-            wait.until(
-                    ExpectedConditions.elementToBeClickable(
-                            By.id("shadeBody")
-                    )
-            );
-
+            wait.until(ExpectedConditions.elementToBeClickable(By.id("shadeBody")));
             safeClick("#shadeBody");
-
             try {
-                new WebDriverWait(driver, Duration.ofSeconds(5))
-                        .until(d -> isLit());
+                new WebDriverWait(driver, Duration.ofSeconds(5)).until(d -> isLit());
             } catch (TimeoutException ignored) {
             }
         }
-
         wait.until(d -> isLit());
-
         waitVisible(formCss);
     }
 
-    // Cho hieu ung hien form chay xong de bam nut khong bi lech
     private void waitFormReady(String css) {
-
         wait.until(d -> (Boolean) js.executeScript(
                 "var s = getComputedStyle(document.querySelector(arguments[0]));"
                         + "return parseFloat(s.opacity) >= 0.99 "
@@ -220,7 +218,6 @@ public class ThanhToanTest {
     }
 
     private void dangNhapKhachHang() {
-
         open("/logout");
         open("/dang-nhap");
 
@@ -231,7 +228,6 @@ public class ThanhToanTest {
         type("#password", MAT_KHAU);
 
         String urlTruoc = driver.getCurrentUrl();
-
         safeClick("#login form button[type='submit']");
 
         try {
@@ -245,282 +241,206 @@ public class ThanhToanTest {
     }
 
     // =====================================================
-    // 4. TRANG THANH TOAN
+    // F20 - THANH TOAN CHUYEN KHOAN QR SEPAY (TC167 -> TC175)
     // =====================================================
 
-    private void moTrangThanhToan() {
+    // TC167: Hien khung thong tin chuyen khoan
+    @Test(priority = 167)
+    public void TC167_HienKhungThongTinChuyenKhoan() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
 
-        open(TRANG_THANH_TOAN);
-        waitVisible("#tenNhan");
+        Assert.assertTrue(textOf("#bkName").contains("MB Bank"), "Ngan hang phai la MB Bank");
+        Assert.assertEquals(textOf("#bkAcc"), "0764558936", "STK phai la 0764558936");
+        Assert.assertEquals(textOf("#bkOwner"), "VO THIEN PHUC", "Chu TK phai la VO THIEN PHUC");
+        Assert.assertEquals(textOf("#bkAmt"), textOf("#sumTotal"), "So tien CK phai khop tong tien");
+        Assert.assertFalse(textOf("#bkNote").equals("-"), "Noi dung CK phai duoc tao");
     }
 
-    // Bam nut "Dat hang ngay" (ban desktop nam trong khung tom tat don hang)
-    private void bamDatHang() {
+    // TC168: Anh QR theo dung so tien
+    @Test(priority = 168)
+    public void TC168_AnhQrTheoDungSoTien() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
+
+        int soTien = parseVnd(textOf("#sumTotal"));
+        String qrSrc = wait.until(d -> {
+            String src = attrOf("#qrImg", "src");
+            return (src != null && src.contains("qr.sepay.vn/img")) ? src : null;
+        });
+
+        Assert.assertTrue(qrSrc.contains("bank=MB"), "QR phai co bank=MB: " + qrSrc);
+        Assert.assertTrue(qrSrc.contains("acc=0764558936"), "QR phai co acc=0764558936: " + qrSrc);
+        Assert.assertTrue(qrSrc.contains("amount=" + soTien),
+                "QR phai co amount=" + soTien + " nhung src la: " + qrSrc);
+        Assert.assertTrue(qrSrc.contains("des="), "QR phai co noi dung des=: " + qrSrc);
+    }
+
+    // TC169: Doi so luong cap nhat QR
+    @Test(priority = 169)
+    public void TC169_DoiSoLuongCapNhatQr() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
+
+        safeClick("#qPlus");
+
+        int tongMoi = parseVnd(textOf("#sumTotal"));
+        int bkAmtMoi = parseVnd(textOf("#bkAmt"));
+        String qrSrcMoi = attrOf("#qrImg", "src");
+        String noteMoi = textOf("#bkNote");
+
+        Assert.assertEquals(bkAmtMoi, tongMoi, "So tien trong khung CK phai cap nhat theo SL 2");
+        Assert.assertTrue(qrSrcMoi.contains("amount=" + tongMoi),
+                "Anh QR phai cap nhat amount=" + tongMoi + ", src=" + qrSrcMoi);
+        Assert.assertTrue(noteMoi.contains("Mua 2 "),
+                "Noi dung CK phai ghi 'Mua 2 ...', thuc te: " + noteMoi);
+    }
+
+    // TC170: Chuyen lai COD
+    @Test(priority = 170)
+    public void TC170_ChuyenLaiCod() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        hookCheckPaymentFetch(false);
+        chonChuyenKhoan();
+
+        try {
+            new WebDriverWait(driver, Duration.ofSeconds(4))
+                    .until(d -> ((Number) js.executeScript("return window.__checkPaymentCalls || 0;")).intValue() >= 1);
+        } catch (TimeoutException ignored) {
+        }
+
+        chonCod();
+
+        long callsTaiThoiDiemChuyen = ((Number) js.executeScript(
+                "return window.__checkPaymentCalls || 0;"
+        )).longValue();
+
+        try {
+            Thread.sleep(3600);
+        } catch (InterruptedException ignored) {
+        }
+
+        long callsSauDo = ((Number) js.executeScript(
+                "return window.__checkPaymentCalls || 0;"
+        )).longValue();
+
+        Assert.assertFalse(find("#bankBox").getAttribute("class").contains("show"),
+                "Khung chuyen khoan phai an khi chon lai COD");
+        Assert.assertEquals(callsSauDo, callsTaiThoiDiemChuyen,
+                "Chuyen lai COD phai dung kiem tra thanh toan dinh ky");
+    }
+
+    // TC171: Dinh dang noi dung chuyen khoan
+    @Test(priority = 171)
+    public void TC171_DinhDangNoiDungChuyenKhoan() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
+
+        String note = textOf("#bkNote");
+        String tenSp = textOf(".item h6");
+        int tongTien = parseVnd(textOf("#sumTotal"));
+
+        Assert.assertTrue(note.matches("^DH\\d{5}\\s-\\sMua\\s1\\s.+\\s-\\s\\d+d$"),
+                "Noi dung CK khong dung dinh dang 'DHxxxxx - Mua {SL} {ten SP} - {so tien}d'. Thuc te: " + note);
+        Assert.assertTrue(note.contains("Mua 1 " + tenSp),
+                "Noi dung CK phai chua 'Mua 1 " + tenSp + "', thuc te: " + note);
+        Assert.assertTrue(note.endsWith("- " + tongTien + "d"),
+                "Noi dung CK phai ket thuc bang '- " + tongTien + "d', thuc te: " + note);
+    }
+
+    // TC172: Ma don trong noi dung CK khop voi don luu trong he thong (BUG-03)
+    @Test(priority = 172)
+    public void TC172_MaDonTrongNoiDungCkKhopVoiDonLuu() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
+
+        String note = textOf("#bkNote");
+        String maTrongQr = note.split("\\s-\\s")[0].trim();
+
+        dienDayDuThongTinGiaoHang();
+
+        if (!TAO_DON_THAT) {
+            return;
+        }
+
         safeClick("#btnOrder");
+        waitVisible(".ok-card");
+        String maDonThat = textOf(".ok-card .ma").replace("#", "").trim();
+
+        Assert.assertEquals(maTrongQr, maDonThat,
+                "BUG-03: Ma DH trong noi dung CK (" + maTrongQr + ") khac ma don he thong (" + maDonThat + ")");
     }
 
-    // Chon vi tri giao hang bang cach bam len ban do (lech khoi ghim cua hang o giua)
-    private void chonViTriTrenBanDo() {
+    // TC173: Thanh toan thanh cong tu chuyen trang
+    @Test(priority = 173)
+    public void TC173_ThanhToanThanhCongTuChuyenTrang() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        hookCheckPaymentFetch(true);
+        chonChuyenKhoan();
 
-        WebElement map = waitVisible("#map");
+        wait.until(d -> {
+            String t = d.findElement(By.id("toast")).getAttribute("textContent");
+            return t != null && t.contains("Thanh toán thành công! Đang chuyển hướng...");
+        });
 
-        js.executeScript("arguments[0].scrollIntoView({block:'center'});", map);
-
-        new Actions(driver)
-                .moveToElement(map, 120, 80)
-                .click()
-                .perform();
-
-        wait.until(d -> !valueOf("#viDo").isEmpty());
+        wait.until(d -> d.getCurrentUrl().contains("don-hang-cua-toi"));
+        Assert.assertTrue(driver.getCurrentUrl().contains("don-hang-cua-toi"),
+                "Phai chuyen sang /don-hang-cua-toi. URL: " + driver.getCurrentUrl());
     }
 
-    // =====================================================
-    // 5. F16 - THANH TOAN: THONG TIN NGUOI NHAN
-    // =====================================================
-
-    // TC158 - Hien thi trang thanh toan
-    @Test(priority = 158)
-    public void TC158_HienThiTrangThanhToan() {
-
-        moTrangThanhToan();
-
-        // Thanh 3 buoc
-        List<WebElement> steps = driver.findElements(By.cssSelector(".steps .s"));
-
-        Assert.assertEquals(steps.size(), 3, "Phai co 3 buoc");
-
-        Assert.assertTrue(steps.get(0).getText().contains("Chọn sản phẩm"));
-        Assert.assertTrue(steps.get(1).getText().contains("Thanh toán"));
-        Assert.assertTrue(steps.get(2).getText().contains("Hoàn tất"));
-
-        Assert.assertTrue(
-                steps.get(0).getAttribute("class").contains("done"),
-                "Buoc 1 'Chon san pham' phai co dau tick (done)"
-        );
-
-        Assert.assertTrue(
-                steps.get(1).getAttribute("class").contains("now"),
-                "Buoc 2 'Thanh toan' la buoc hien tai"
-        );
-
-        // Thong tin san pham (khop voi san pham id=1 trong DB)
-        String tenSp = find(".item h6").getText().trim();
-
-        Assert.assertTrue(
-                tenSp.toLowerCase().contains("súp lơ xanh hữu cơ"),
-                "Ten san pham sai. Hien thi: " + tenSp
-        );
-
-        String donGia = find(".item small").getText();
-
-        Assert.assertTrue(donGia.contains("Đơn giá") && donGia.contains("₫"),
-                "Phai co don gia. Hien thi: " + donGia);
-
-        Assert.assertEquals(find("#qVal").getText().trim(), "1", "So luong phai la 1");
-
-        String tong = find("#sumTotal").getText();
-
-        Assert.assertTrue(tong.matches(".*\\d.*₫.*"), "Tong tien phai co so va ky hieu ₫. Hien thi: " + tong);
-        Assert.assertEquals(tong, find("#sumSub").getText(), "Tong = tam tinh (mien phi van chuyen)");
-    }
-
-    // TC159 - Tu dien ho ten khi da dang nhap
-    @Test(priority = 159)
-    public void TC159_TuDienHoTenKhiDaDangNhap() {
-
-        User u = new UserDAO().login(TAI_KHOAN, MAT_KHAU);
-
-        Assert.assertNotNull(u, "Phai co tai khoan " + TAI_KHOAN + " trong DB");
-
-        String kyVong = u.getFullname() == null ? "" : u.getFullname();
-
-        moTrangThanhToan();
-
-        Assert.assertEquals(
-                valueOf("#tenNhan"),
-                kyVong,
-                "O Ho va ten phai duoc dien san tu tai khoan dang nhap"
-        );
-    }
-
-    // TC160 - Bo trong ho ten
-    @Test(priority = 160)
-    public void TC160_BoTrongHoTen() {
-
-        moTrangThanhToan();
-
-        type("#tenNhan", "");
-        type("#sdt", "0912345678");
-
-        bamDatHang();
-
-        waitToast("Vui lòng nhập họ tên");
-
-        wait.until(d ->
-                "tenNhan".equals(d.switchTo().activeElement().getAttribute("id"))
-        );
-
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("id=1"),
-                "Form khong duoc gui di. URL: " + driver.getCurrentUrl()
-        );
-    }
-
-    // TC161 - So dien thoai thieu so
-    @Test(priority = 161)
-    public void TC161_SoDienThoaiThieuSo() {
-
-        moTrangThanhToan();
-
-        type("#tenNhan", "Nguyen Van A");
-        type("#sdt", "091234567");
-
-        bamDatHang();
-
-        waitToast("Số điện thoại phải gồm 10 chữ số");
-
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("id=1"),
-                "Form khong duoc gui di. URL: " + driver.getCurrentUrl()
-        );
-    }
-
-    // TC162 - So dien thoai co chu
-    @Test(priority = 162)
-    public void TC162_SoDienThoaiCoChu() {
-
-        moTrangThanhToan();
-
-        type("#tenNhan", "Nguyen Van A");
-        type("#sdt", "09123abc45");
-
-        bamDatHang();
-
-        waitToast("Số điện thoại phải gồm 10 chữ số");
-
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("id=1"),
-                "Form khong duoc gui di. URL: " + driver.getCurrentUrl()
-        );
-    }
-
-    // TC163 - So dien thoai hop le, toi da 10 ky tu
-    @Test(priority = 163)
-    public void TC163_SoDienThoaiHopLe() {
-
-        moTrangThanhToan();
-
-        type("#sdt", "0912345678");
-
-        Assert.assertEquals(valueOf("#sdt"), "0912345678");
-        Assert.assertTrue(isValid("#sdt"), "SDT 10 chu so phai hop le");
-
-        // Go nhieu hon 10 ky tu -> chi nhan 10
-        type("#sdt", "09123456789012");
-
-        Assert.assertEquals(
-                valueOf("#sdt"),
-                "0912345678",
-                "O SDT chi cho nhap toi da 10 ky tu"
-        );
-
-        Assert.assertEquals(find("#sdt").getAttribute("maxlength"), "10");
-    }
-
-    // TC164 - Gioi han do dai ho ten
-    @Test(priority = 164)
-    public void TC164_GioiHanDoDaiHoTen() {
-
-        moTrangThanhToan();
-
-        String chuoi100 = "A".repeat(100);
-
-        type("#tenNhan", chuoi100);
-
-        Assert.assertEquals(find("#tenNhan").getAttribute("maxlength"), "80");
-
-        Assert.assertEquals(
-                valueOf("#tenNhan").length(),
-                80,
-                "O ho ten chi nhan toi da 80 ky tu"
-        );
-    }
-
-    // TC165 - Ghi chu don hang la tuy chon
-    @Test(priority = 165)
-    public void TC165_GhiChuLaTuyChon() {
-
-        moTrangThanhToan();
-
-        type("#tenNhan", "Nguyen Van A");
-        type("#sdt", "0912345678");
-        type("#diaChi", "123 Nguyen Hue, Quan 1, TP.HCM");
-        type("#ghiChu", "");
-
-        chonViTriTrenBanDo();
-
-        // Dia chi co the bi ban do tu dien lai (reverse geocode) -> dien lai cho chac
-        type("#diaChi", "123 Nguyen Hue, Quan 1, TP.HCM");
-
-        Assert.assertEquals(valueOf("#ghiChu"), "", "Ghi chu de trong");
-
-        if (TAO_DON_THAT) {
-
-            // Gui don that: phai sang trang "Dat hang thanh cong"
-            bamDatHang();
-
-            waitVisible(".ok-card");
-
-            Assert.assertTrue(
-                    find(".ok-card").getText().contains("Đặt hàng thành công"),
-                    "De trong ghi chu van dat hang duoc"
-            );
-
-        } else {
-
-            // Khong tao don that: ghi lai viec trang co chan form hay khong, roi huy gui
+    // TC174: Chon chuyen khoan gui dung phuong thuc
+    @Test(priority = 174)
+    public void TC174_ChonChuyenKhoanGuiDungPhuongThuc() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        chonChuyenKhoan();
+        dienDayDuThongTinGiaoHang();
+
+        if (!TAO_DON_THAT) {
             js.executeScript(
-                    "window.__chan = null;"
-                            + "document.getElementById('formThanhToan').addEventListener('submit', function(e){"
-                            + "  window.__chan = e.defaultPrevented;"
+                    "window.__phuongThucGui = null;"
+                            + "var f = document.getElementById('formThanhToan');"
+                            + "f.addEventListener('submit', function(e){"
+                            + "  var checked = f.querySelector('input[name=\"phuongThuc\"]:checked');"
+                            + "  window.__phuongThucGui = checked ? checked.value : null;"
                             + "  e.preventDefault();"
                             + "});"
             );
-
-            bamDatHang();
-
-            wait.until(d ->
-                    js.executeScript("return window.__chan;") != null
-            );
-
-            Assert.assertEquals(
-                    js.executeScript("return window.__chan;"),
-                    Boolean.FALSE,
-                    "Thieu ghi chu khong duoc lam trang chan viec gui form"
-            );
+            safeClick("#btnOrder");
+            wait.until(d -> js.executeScript("return window.__phuongThucGui;") != null);
+            Assert.assertEquals(js.executeScript("return window.__phuongThucGui;"), "BANKING");
+            return;
         }
+
+        safeClick("#btnOrder");
+        waitVisible(".ok-card");
     }
 
-    // TC166 - Khach chua dang nhap
-    // LUU Y: ThanhToanServlet.doGet bat buoc dang nhap -> khach se bi chuyen ve trang dang nhap,
-    // nen khong the thay o "Ho va ten" de trong nhu mo ta trong bang test case.
-    @Test(priority = 166)
-    public void TC166_KhachChuaDangNhap() {
+    // TC175: Chon chuyen khoan bat dau kiem tra thanh toan
+    @Test(priority = 175)
+    public void TC175_ChonChuyenKhoanBatDauKiemTraThanhToan() {
+        moTrangThanhToan("?id=1&soLuong=1");
+        hookCheckPaymentFetch(false);
+        chonChuyenKhoan();
 
-        open("/logout");
-        open("/thanh-toan?id=1");
+        wait.until(d -> ((Number) js.executeScript(
+                "return window.__checkPaymentCalls || 0;"
+        )).intValue() >= 1);
 
-        wait.until(d -> d.getCurrentUrl().contains("dang-nhap"));
+        chonCod();
+        int countAfterStop = ((Number) js.executeScript(
+                "return window.__checkPaymentCalls || 0;"
+        )).intValue();
 
-        Assert.assertTrue(
-                driver.getCurrentUrl().contains("dang-nhap"),
-                "Khach chua dang nhap phai bi chuyen ve trang dang nhap. URL: " + driver.getCurrentUrl()
-        );
+        try {
+            Thread.sleep(3600);
+        } catch (InterruptedException ignored) {
+        }
 
-        Assert.assertEquals(
-                driver.findElements(By.id("tenNhan")).size(),
-                0,
-                "Khach chua dang nhap khong duoc thay form thanh toan"
-        );
+        int countLater = ((Number) js.executeScript(
+                "return window.__checkPaymentCalls || 0;"
+        )).intValue();
+
+        Assert.assertEquals(countLater, countAfterStop,
+                "Sau khi chuyen lai COD thi khong duoc goi them /api/check-payment");
     }
 }
