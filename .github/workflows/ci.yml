@@ -13,7 +13,12 @@ on:
         default: ''
 
 env:
-  SA_PASSWORD: 'YourStrong!Passw0rd'   # phải khớp mật khẩu trong code kết nối DB (web + UserDAO)
+  SA_PASSWORD: 'YourStrong!Passw0rd'
+  # Các biến này được DBConnectf đọc (cả Tomcat lẫn mvn test đều thừa hưởng)
+  DB_HOST: localhost
+  DB_PORT: '1433'
+  DB_USER: sa
+  DB_PASSWORD: 'YourStrong!Passw0rd'
 
 jobs:
   selenium:
@@ -42,11 +47,9 @@ jobs:
           done
           echo "SQL Server không lên"; docker logs mssql | tail -50; exit 1
 
-      # 2. Nạp DB: bỏ phần đầu (CREATE DATABASE kèm FILENAME, FILESTREAM, QUERY_STORE... dễ lỗi trên Linux)
-      #    rồi chỉ giữ từ "USE [nha]" trở đi
+      # 2. Nạp DB
       - name: Nạp database
         run: |
-          # SSMS hay xuất file UTF-16 -> đổi sang UTF-8
           if file database/nha.sql | grep -qi "utf-16"; then
             iconv -f UTF-16 -t UTF-8 database/nha.sql > /tmp/nha_src.sql
           else
@@ -90,6 +93,16 @@ jobs:
           done
           echo "Web không lên"; cat apache-tomcat-10.1.34/logs/catalina.out; exit 1
 
+      # 4b. Kiểm tra app có nối được DB không (trang 200 chưa chắc DB ổn)
+      - name: Kiểm tra kết nối DB của web
+        run: |
+          sleep 5
+          if grep -n -i "Login failed\|PKIX\|Cannot open database\|SQLServerException\|connection refused" apache-tomcat-10.1.34/logs/catalina.out; then
+            echo "!!! Web chưa nối được DB, xem các dòng lỗi ở trên"
+            exit 1
+          fi
+          echo "Không thấy lỗi kết nối DB trong catalina.out"
+
       # 5. Test
       - name: Chạy Selenium test
         run: |
@@ -100,7 +113,7 @@ jobs:
             mvn -B clean test -Dheadless=true -DbaseUrl=http://localhost:8080/Restauren
           fi
 
-      # 6. Báo cáo (luôn upload, kể cả khi test fail)
+      # 6. Báo cáo
       - name: Lấy log SQL Server
         if: always()
         run: docker logs mssql > mssql.log 2>&1 || true
