@@ -1,13 +1,20 @@
 package DangNhap_TK;
 
+import java.io.File;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.UUID;
 
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.Keys;
+import org.openqa.selenium.OutputType;
 import org.openqa.selenium.StaleElementReferenceException;
+import org.openqa.selenium.TakesScreenshot;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
@@ -16,8 +23,10 @@ import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 import org.testng.Assert;
+import org.testng.ITestResult;
 import org.testng.SkipException;
 import org.testng.annotations.AfterClass;
+import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -41,10 +50,7 @@ public class DangNhapTest {
     private JavascriptExecutor js;
 
     private static final String BASE_URL =
-            System.getProperty(
-                    "baseUrl",
-                    "http://localhost:8080/Restauren"
-            );
+            System.getProperty("baseUrl", "http://localhost:8080/Restauren");
 
     private static final String ERR_LOGIN = "Tai khoan hoac mat khau khong dung";
 
@@ -67,6 +73,18 @@ public class DangNhapTest {
 
         try {
             ChromeOptions options = ChromeFactory.createOptions();
+
+            if (isHeadless) {
+                // Bat buoc tren runner Linux cua GitHub
+                options.addArguments(
+                        "--headless=new",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                        "--disable-gpu",
+                        "--window-size=1920,1080"
+                );
+            }
+
             driver = new ChromeDriver(options);
         } catch (NoSuchMethodError | Exception ignored) {
             driver = ChromeFactory.createDriver();
@@ -76,10 +94,7 @@ public class DangNhapTest {
             driver.manage().window().maximize();
         }
 
-        wait = new WebDriverWait(
-                driver,
-                Duration.ofSeconds(20)
-        );
+        wait = new WebDriverWait(driver, Duration.ofSeconds(20));
 
         // Trang load lai sau khi POST -> element cu bi stale, cho thu lai
         wait.ignoring(StaleElementReferenceException.class);
@@ -110,6 +125,30 @@ public class DangNhapTest {
         }
     }
 
+    // Khi test fail: in URL + noi dung trang va chup man hinh de biet trang dang hien thi gi
+    @AfterMethod(alwaysRun = true)
+    public void ghiLogKhiLoi(ITestResult result) {
+
+        if (result.getStatus() != ITestResult.FAILURE || driver == null) {
+            return;
+        }
+
+        try {
+            System.out.println("[FAIL] " + result.getName() + " | URL = " + driver.getCurrentUrl());
+
+            String text = bodyText();
+            System.out.println("[FAIL] Body: "
+                    + text.substring(0, Math.min(text.length(), 500)).replace("\n", " | "));
+
+            File src = ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE);
+            Path dir = Paths.get("target", "screenshots");
+            Files.createDirectories(dir);
+            Files.copy(src.toPath(), dir.resolve(result.getName() + ".png"),
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {
+        }
+    }
+
     // =====================================================
     // 2. CAC HAM HO TRO
     // =====================================================
@@ -123,16 +162,11 @@ public class DangNhapTest {
     }
 
     private WebElement waitVisible(String css) {
-
         return wait.until(
-                ExpectedConditions.visibilityOfElementLocated(
-                        By.cssSelector(css)
-                )
-        );
+                ExpectedConditions.visibilityOfElementLocated(By.cssSelector(css)));
     }
 
     private void type(String css, String value) {
-
         WebElement element = waitVisible(css);
         element.clear();
         element.sendKeys(value);
@@ -141,15 +175,9 @@ public class DangNhapTest {
     private void safeClick(String css) {
 
         WebElement element = wait.until(
-                ExpectedConditions.elementToBeClickable(
-                        By.cssSelector(css)
-                )
-        );
+                ExpectedConditions.elementToBeClickable(By.cssSelector(css)));
 
-        js.executeScript(
-                "arguments[0].scrollIntoView({block:'center'});",
-                element
-        );
+        js.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
 
         try {
             element.click();
@@ -163,11 +191,8 @@ public class DangNhapTest {
     }
 
     private boolean isValid(String css) {
-
         return (Boolean) js.executeScript(
-                "return arguments[0].checkValidity()",
-                find(css)
-        );
+                "return arguments[0].checkValidity()", find(css));
     }
 
     private void resetSession() {
@@ -175,19 +200,11 @@ public class DangNhapTest {
     }
 
     private void waitUrlContains(String text) {
-
-        wait.until(d ->
-                d.getCurrentUrl().contains(text)
-        );
+        wait.until(d -> d.getCurrentUrl().contains(text));
     }
 
     private void waitBodyContains(String text) {
-
-        wait.until(d ->
-                d.findElement(By.tagName("body"))
-                        .getText()
-                        .contains(text)
-        );
+        wait.until(d -> d.findElement(By.tagName("body")).getText().contains(text));
     }
 
     // =====================================================
@@ -195,7 +212,6 @@ public class DangNhapTest {
     // =====================================================
 
     private boolean isLit() {
-
         String cls = driver.findElement(By.tagName("body")).getAttribute("class");
         return cls != null && cls.contains("lit");
     }
@@ -211,17 +227,12 @@ public class DangNhapTest {
 
         for (int i = 0; i < 2 && !isLit(); i++) {
 
-            wait.until(
-                    ExpectedConditions.elementToBeClickable(
-                            By.id("shadeBody")
-                    )
-            );
+            wait.until(ExpectedConditions.elementToBeClickable(By.id("shadeBody")));
 
             safeClick("#shadeBody");
 
             try {
-                new WebDriverWait(driver, Duration.ofSeconds(5))
-                        .until(d -> isLit());
+                new WebDriverWait(driver, Duration.ofSeconds(5)).until(d -> isLit());
             } catch (TimeoutException ignored) {
             }
         }
@@ -244,14 +255,12 @@ public class DangNhapTest {
     }
 
     private void openLogin() {
-
         open("/dang-nhap");
         turnOnLamp("#login");
         waitFormReady("#login");
     }
 
     private void fillLogin(String account, String password) {
-
         type("#account", account);
         type("#password", password);
     }
@@ -275,7 +284,6 @@ public class DangNhapTest {
 
     // Thoat phien cu -> mo trang dang nhap -> nhap -> bam Dang nhap
     private void dangNhap(String account, String password) {
-
         resetSession();
         openLogin();
         fillLogin(account, password);
@@ -317,8 +325,7 @@ public class DangNhapTest {
         Assert.assertTrue(waitVisible("#password").isDisplayed());
 
         Assert.assertTrue(
-                waitVisible("#login form button[type='submit']")
-                        .getText().contains("Đăng nhập")
+                waitVisible("#login form button[type='submit']").getText().contains("Đăng nhập")
         );
 
         Assert.assertTrue(waitVisible("a.google").isDisplayed());
@@ -493,9 +500,7 @@ public class DangNhapTest {
 
         open("/admin");
 
-        wait.until(d ->
-                d.getCurrentUrl().contains("trang-chu")
-        );
+        waitUrlContains("trang-chu");
 
         Assert.assertTrue(
                 driver.getCurrentUrl().contains("trang-chu"),
@@ -515,9 +520,7 @@ public class DangNhapTest {
 
         open("/admin/san-pham");
 
-        wait.until(d ->
-                d.getCurrentUrl().contains("trang-chu")
-        );
+        waitUrlContains("trang-chu");
 
         Assert.assertTrue(
                 driver.getCurrentUrl().contains("trang-chu"),
@@ -539,11 +542,11 @@ public class DangNhapTest {
         );
     }
 
-    // TC-119 - Admin nhap sai mat khau
+    // TC-119 - Admin nhap sai mat khau (da sua: truoc day nhap DUNG mat khau nen luon fail)
     @Test(priority = 119)
     public void TC119_AdminSaiMatKhau() {
 
-        dangNhap("admin", "admin123");
+        dangNhap("admin", "saimk");
 
         assertDangNhapThatBai();
     }
@@ -630,11 +633,11 @@ public class DangNhapTest {
                         || d.getCurrentUrl().contains("dang-ky")
         );
 
-     Assert.assertTrue(
-        driver.getCurrentUrl().contains("register")
-                || driver.getCurrentUrl().contains("dang-ky"),   // d -> driver
-        "Phai chuyen toi trang dang ky. URL: " + driver.getCurrentUrl()
-);
+        Assert.assertTrue(
+                driver.getCurrentUrl().contains("register")
+                        || driver.getCurrentUrl().contains("dang-ky"),
+                "Phai chuyen toi trang dang ky. URL: " + driver.getCurrentUrl()
+        );
     }
 
     // TC-124 - Thong bao sau khi dang ky thanh cong (chi hien khi co msg=success)
