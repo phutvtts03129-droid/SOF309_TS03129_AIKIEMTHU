@@ -14,7 +14,6 @@ on:
 
 env:
   SA_PASSWORD: 'YourStrong!Passw0rd'
-  # Các biến này được DBConnectf đọc (cả Tomcat lẫn mvn test đều thừa hưởng)
   DB_HOST: localhost
   DB_PORT: '1433'
   DB_USER: sa
@@ -76,6 +75,16 @@ jobs:
             grep -qi "$u" /tmp/nha_ci.sql || { echo "THIẾU tài khoản $u trong nha.sql"; exit 1; }
           done
 
+      - name: In dữ liệu tài khoản trong DB
+        run: |
+          q() { docker exec mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -d nha "$@"; }
+          echo "--- Bảng/cột liên quan tài khoản ---"
+          q -Q "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE COLUMN_NAME LIKE '%pass%' OR COLUMN_NAME LIKE '%user%' OR COLUMN_NAME LIKE '%MatKhau%' OR COLUMN_NAME LIKE '%TenDangNhap%'"
+          for t in $(q -h -1 -W -Q "SET NOCOUNT ON; SELECT DISTINCT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE COLUMN_NAME LIKE '%pass%' OR COLUMN_NAME LIKE '%MatKhau%'" | tr -d '\r'); do
+            echo "--- Dữ liệu bảng $t ---"
+            q -W -s " | " -Q "SELECT TOP 30 * FROM [$t]"
+          done
+
       # 3. Build WAR
       - name: Build WAR
         run: mvn -B -f Restauren/pom.xml clean package -DskipTests
@@ -93,7 +102,6 @@ jobs:
           done
           echo "Web không lên"; cat apache-tomcat-10.1.34/logs/catalina.out; exit 1
 
-      # 4b. Kiểm tra app có nối được DB không (trang 200 chưa chắc DB ổn)
       - name: Kiểm tra kết nối DB của web
         run: |
           sleep 5
@@ -103,15 +111,28 @@ jobs:
           fi
           echo "Không thấy lỗi kết nối DB trong catalina.out"
 
+      - name: Thử đăng nhập bằng curl
+        run: |
+          for acc in "admin admin123" "mai_tester 123456" "thanhtu99 123456"; do
+            set -- $acc
+            echo "=== $1 ==="
+            curl -s -i -d "account=$1&password=$2" http://localhost:8080/Restauren/login | head -15
+          done
+          echo "=== catalina.out (30 dòng cuối) ==="
+          tail -30 apache-tomcat-10.1.34/logs/catalina.out
+
       # 5. Test
       - name: Chạy Selenium test
         run: |
           FILTER="${{ github.event.inputs.test_filter }}"
-          if [ -n "$FILTER" ]; then
-            mvn -B clean test -Dtest="$FILTER" -DfailIfNoTests=false -Dheadless=true -DbaseUrl=http://localhost:8080/Restauren
-          else
-            mvn -B clean test -Dheadless=true -DbaseUrl=http://localhost:8080/Restauren
-          fi
+          ARGS="-B clean test -Dheadless=true -DbaseUrl=http://localhost:8080/Restauren"
+          if [ -n "$FILTER" ]; then ARGS="$ARGS -Dtest=$FILTER -DfailIfNoTests=false"; fi
+          mvn $ARGS 2>&1 | tee test.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Tóm tắt lỗi
+        if: always()
+        run: grep -E "\[FAIL\]|Tests run:" test.log | tail -60 || true
 
       # 6. Báo cáo
       - name: Lấy log SQL Server
@@ -128,3 +149,4 @@ jobs:
             target/screenshots
             apache-tomcat-10.1.34/logs
             mssql.log
+            test.log
